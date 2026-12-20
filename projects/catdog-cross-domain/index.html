@@ -1,0 +1,119 @@
+<!DOCTYPE html><html lang="zh-CN"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="Astro v6.4.8"><title>猫狗跨域分类 — 林照龙</title><meta name="description" content="把 CIFAR-10 的 32×32 缩略图当作源域，去适配 Oxford-IIIT Pet 实拍图；比较冻结、微调与少量目标域适配，并把输入体检、Grad-CAM 和温度校准做进 Streamlit 演示。"><meta name="author" content="林照龙"><meta name="theme-color" content="#f0ebe1"><link rel="canonical" href="https://linhao189.github.io/projects/catdog-cross-domain/"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><meta property="og:type" content="website"><meta property="og:title" content="猫狗跨域分类 — 林照龙"><meta property="og:description" content="把 CIFAR-10 的 32×32 缩略图当作源域，去适配 Oxford-IIIT Pet 实拍图；比较冻结、微调与少量目标域适配，并把输入体检、Grad-CAM 和温度校准做进 Streamlit 演示。"><meta property="og:url" content="https://linhao189.github.io/projects/catdog-cross-domain/"><meta property="og:locale" content="zh_CN"><noscript><style>[data-reveal]{opacity:1!important;animation:none!important}</style></noscript><link rel="stylesheet" href="/_astro/BaseLayout.BZ5C3wCZ.css"></head> <body class> <a class="skip-link" href="#main">跳到正文</a> <div class="paper-grain" aria-hidden="true"></div> <header class="site-header"> <a class="brand" href="/" aria-label="林照龙 首页"> <span class="brand__mark">LZ</span> <span class="brand__text"> <strong>林照龙</strong> <small>LIN ZHAOLONG</small> </span> </a> <nav class="site-nav" aria-label="主导航"> <a class="nav-link is-active" href="/projects/" aria-current="page"> <span class="nav-link__num">01</span> <span>作品</span> </a><a class="nav-link" href="/notes/"> <span class="nav-link__num">02</span> <span>笔记</span> </a><a class="nav-link" href="/about/"> <span class="nav-link__num">03</span> <span>关于</span> </a> </nav> <div class="header-side"> <a class="header-side__mail" href="mailto:3401777521@qq.com">邮件</a> <a class="header-side__gh" href="https://github.com/linhao189" target="_blank" rel="noopener">
+GitHub <span aria-hidden="true">↗</span> </a> </div> </header> <main id="main">  <article class="case"> <header class="case__head"> <div class="case__top mono"> <a class="back-link" href="/projects/">← 作品索引</a> <span>AI 实验</span> <span>2026</span> </div> <h1 class="case__title" data-reveal>猫狗跨域分类：20 张目标域标注，能超过全量微调吗？</h1> <p class="case__sub" data-reveal>从 32×32 缩略图到实拍大图，一次关于迁移学习收益与遗忘代价的实验</p> </header> <div class="case__cover" data-reveal> <img src="/images/catdog-ui.jpg" alt="Streamlit 猫狗分类演示系统界面，展示上传图片、置信度与 Grad-CAM 入口" style> <span class="case__cover-label mono">CASE STUDY / 2026</span> </div> <div class="case__layout"> <aside class="case__aside"> <div class="case__aside-block"> <p class="footer-label">INFO</p> <dl class="case-info"> <div><dt>角色</dt><dd>独立完成 · 深度学习课程大作业</dd></div> <div><dt>方向</dt><dd>AI 实验</dd></div> <div><dt>年份</dt><dd>2026</dd></div> </dl> </div> <div class="case__aside-block"> <p class="footer-label">STACK</p> <ul class="stack-list"> <li>Python</li><li>PyTorch</li><li>ResNet18</li><li>Streamlit</li> </ul> </div> <a class="side-note" href="/notes/few-shot-adaptation/"> <span class="footer-label">RELATED NOTE</span> <strong>20 张目标域标注，为什么能超过 1118 万参数的全量微调？</strong> <span class="side-note__meta mono">2026.12.17 · 3 分钟 ↘</span> </a> </aside> <div class="case__content"> <div class="metrics-strip" data-reveal> <div class="metric"> <span class="metric__num mono">01</span> <strong>94.93%</strong> <span>目标域 B 准确率（50 张/类）</span> </div><div class="metric"> <span class="metric__num mono">02</span> <strong>20 张</strong> <span>B 域标注即超过全量微调</span> </div><div class="metric"> <span class="metric__num mono">03</span> <strong>11.66 pt</strong> <span>源域准确率代价（③50）</span> </div><div class="metric"> <span class="metric__num mono">04</span> <strong>0</strong> <span>跨集合重复图片</span> </div> </div> <div class="prose"><h2>背景</h2>
+<p>常见的跨域实验一般是“高清源域适配低清目标域”，我反过来做：<strong>源域 A 是 CIFAR-10 的 32×32 猫狗缩略图，目标域 B 是 Oxford-IIIT Pet 的实拍照片</strong>。A 域一张图只有 1,024 个像素，B 域短边中位数是 335 像素，两者差了近十倍。</p>
+<p>这个设定模拟的是“网上抓下来的小图建库、用户手机拍的大图上线”的链路。代价是源域本身信息少、准确率上限不高；好处是域偏移足够大，三种迁移方案的差距会被清楚地放大出来。</p>
+<figure>
+  <img src="/images/catdog-domains.jpg" alt="上排为 CIFAR-10 的 32×32 猫狗缩略图，下排为 Oxford-IIIT Pet 的实拍猫狗照片" loading="lazy" />
+  <figcaption>A 域是 32×32 的低清缩略图，B 域是不同尺寸、背景复杂的实拍照片。</figcaption>
+</figure><h2>我的工作</h2>
+<p>我先把两域数据做成可复核的实验底座：</p>
+<ul>
+<li><strong>A 域</strong>：12,000 张，按 6:2:2 划分为 7,200 / 2,400 / 2,400，随机种子 42。</li>
+<li><strong>B 域</strong>：Oxford-IIIT Pet 原始数据里狗比猫多一倍，我按猫的数量把狗截到 2,371 张，得到 4,742 张平衡数据，按 6:2:2 划分为 2,846 / 950 / 946，种子 7。</li>
+<li><strong>去重</strong>：先用 MD5 找完全相同的文件，再用 dHash 找裁剪、压缩后的近图；同一组哈希只进一个集合，最终训练、验证、测试之间的重复为 0。</li>
+<li><strong>少样本适配集</strong>：只从 B 域训练集抽 20 张（10 张/类）或 100 张（50 张/类），验证集和测试集完全不参与训练与选轮次。</li>
+</ul>
+<p>模型统一用 ResNet18，输入 160×160，输出层从 512 维接到 2 类。我比较了三种迁移方案，并控制了变量：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>做法</th>
+<th align="right">可训练参数</th>
+<th align="right">CPU 训练耗时</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>① 冻结骨干</td>
+<td>只训练随机初始化的分类头</td>
+<td align="right">1,026</td>
+<td align="right">9.4 分钟</td>
+</tr>
+<tr>
+<td>② A 域全量微调</td>
+<td>在 A 域微调整个网络</td>
+<td align="right">11,177,538</td>
+<td align="right">20.1 分钟</td>
+</tr>
+<tr>
+<td>③ 少量目标域适配</td>
+<td>从 ② 出发，只解冻 layer4 和分类头，在 B 域少量标注上训 30 轮</td>
+<td align="right">8,394,754</td>
+<td align="right">3.5–4.0 分钟</td>
+</tr>
+</tbody></table>
+<p>方案 ③ 只动高层，是为了避免小样本把源域学到的通用特征冲掉；分类头随机初始化，所以给它设了骨干 3 倍的学习率。训练时使用随机裁剪、水平翻转，方案 ③ 额外加颜色抖动；测试时短边缩到 182 再中心裁 160。</p>
+<h2>方法</h2>
+<p>除了主准确率，我还补了三块分析，避免“只看一个数”：</p>
+<ol>
+<li><strong>TTA</strong>：原图和水平翻转各前向一次，对概率取平均，看看低成本推理增强能换回多少。</li>
+<li><strong>温度校准</strong>：用验证集拟合温度 T，比较校准前后的 ECE，检查模型是不是“过度自信”。</li>
+<li><strong>错误分析与 Grad-CAM</strong>：从错例中按置信度挑出前 6 张，配合 Grad-CAM 看模型到底依赖了图像里的哪一块。</li>
+<li><strong>Streamlit 演示系统</strong>：上传图片后先做输入体检（短边 &lt; 64、灰度、平均亮度过暗或过亮、长宽比 &gt; 3:1），再输出预测、置信度和可展开的 Grad-CAM。</li>
+</ol>
+<h2>结果</h2>
+<p>同一份 B 域测试集（946 张）上的主结果：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th align="right">A 域准确率</th>
+<th align="right">B 域准确率</th>
+<th align="right">B Macro-F1</th>
+<th align="right">训练耗时</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>① 冻结骨干</td>
+<td align="right">84.00%</td>
+<td align="right">76.00%</td>
+<td align="right">75.84%</td>
+<td align="right">9.4 分钟</td>
+</tr>
+<tr>
+<td>② A 域全量微调</td>
+<td align="right">94.04%</td>
+<td align="right">87.84%</td>
+<td align="right">87.81%</td>
+<td align="right">20.1 分钟</td>
+</tr>
+<tr>
+<td>③ 10 张/类（20 张）</td>
+<td align="right">86.79%</td>
+<td align="right">92.18%</td>
+<td align="right">92.17%</td>
+<td align="right">3.5 分钟</td>
+</tr>
+<tr>
+<td>③ 50 张/类（100 张）</td>
+<td align="right">82.38%</td>
+<td align="right">94.93%</td>
+<td align="right">94.93%</td>
+<td align="right">4.0 分钟</td>
+</tr>
+</tbody></table>
+<figure>
+  <img src="/images/catdog-results.jpg" alt="四种方案在目标域 B 测试集上的准确率与 Macro-F1 柱状图" loading="lazy" />
+  <figcaption>目标域 B 测试集上的准确率与 Macro-F1：20 张目标域标注就把准确率从 87.84% 推到 92.18%。</figcaption>
+</figure><p>几个关键观察：</p>
+<ul>
+<li><strong>只补 20 张 B 域标注（10 张/类），方案 ③ 就超过了 1118 万参数的全量微调</strong>：B 域从 87.84% 到 92.18%，再补到 100 张时到 94.93%。</li>
+<li><strong>目标域涨，源域要付代价</strong>：方案 ② 的 A 域是 94.04%；方案 ③50 的 A 域掉到 82.38%，共掉 11.66 个百分点，是典型的灾难性遗忘。</li>
+<li><strong>混淆矩阵的错法不同</strong>：方案 ① 有 152 张狗被判成猫；方案 ③50 只错 48 张，其中狗→猫 26 张、猫→狗 22 张，错误更平衡。</li>
+<li><strong>TTA 是低成本的小幅增益</strong>：B 域多数方案涨 0.4–1.0 个百分点，方案 ③50 从 94.93% 到 95.45%，代价是推理耗时翻倍。</li>
+<li><strong>温度校准要分清场景</strong>：方案 ② 的平均置信度 93.92%、准确率 87.84%，高估约 6 个点；用 B 域验证集拟合 T=1.55 后，ECE 从 7.38% 降到 4.80%。方案 ③50 的 ECE 从 2.36% 降到 1.50%。</li>
+</ul>
+<figure>
+  <img src="/images/catdog-errors.jpg" alt="方案③50 在目标域测试集上的六个高置信度错误样例" loading="lazy" />
+  <figcaption>按置信度从高到低取出的 6 个错例，平均置信度 0.98：小型犬、站姿、弱光、暗光、近景和背景干扰。</figcaption>
+</figure><h2>复盘</h2>
+<p><strong>最值得保留的结论</strong>：源域上的高分不会自动迁移到目标域；在目标域标注很贵的时候，少量标注 + 只解冻高层，比“在源域上把模型训得更满”更划算。</p>
+<p><strong>没有回避的代价</strong>：目标域适配越深，源域忘得越多。如果一个系统要同时服务两个域，就需要混入 A 域回放，或者按来源做路由，而不是只盯 B 域的准确率。</p>
+<p><strong>不足与边界</strong>：</p>
+<ul>
+<li>CPU 预算下方案 ② 只训了 6 轮，这是统一预算下的结果，不是它性能的上限。</li>
+<li>B 域测试集只有 946 张，单张约 0.106 个百分点，小数点后两位不应被过度解读。</li>
+<li>难例挑选在验证集上高 1 个点、测试集上低 0.21 个点，收益不稳定；Grad-CAM 显示第 6 个错例的热区落在床边玩具上，说明模型仍在依赖背景捷径。</li>
+<li>系统目前只做二分类，没有拒识与多目标检测。下一步可以扩测试集、做多种子实验，并把“输入体检”扩展到更多退化类型。</li>
+</ul>
+</div> </div> </div> <nav class="case__nav" aria-label="项目翻页"> <span></span> <a class="case__nav-next" href="/projects/fashion-gan/"> <span class="mono">下一个 →</span> <strong>条件 GAN 生成服装</strong> </a> </nav> </article>  </main> <footer class="site-footer"> <div class="site-footer__cta"> <p class="eyebrow eyebrow--light">CONTACT / 联系</p> <h2>有一个想法，<br>或者想聊聊某个实验？</h2> <div class="site-footer__actions"> <a class="btn btn--paper" href="mailto:3401777521@qq.com">写封邮件 <span aria-hidden="true">↗</span></a> <a class="btn btn--ghost" href="https://github.com/linhao189" target="_blank" rel="noopener">GitHub @linhao189 <span aria-hidden="true">↗</span></a> </div> </div> <div class="site-footer__grid"> <div> <p class="footer-label">SITEMAP</p> <a href="/">首页</a> <a href="/projects/">作品</a> <a href="/notes/">笔记</a> <a href="/about/">关于</a> </div> <div> <p class="footer-label">ELSEWHERE</p> <a href="https://github.com/linhao189" target="_blank" rel="noopener">GitHub ↗</a> <a href="mailto:3401777521@qq.com">Email ↗</a> </div> <div class="site-footer__colophon"> <p class="footer-label">COLOPHON</p> <p>用 Astro 与 Markdown 手工搭建，托管在 GitHub Pages。暖米白、墨黑与朱红，像一本持续更新的个人刊物。</p> </div> </div> <div class="site-footer__wordmark" aria-hidden="true">LIN ZHAOLONG</div> <div class="site-footer__bottom"> <span>© 2026 林照龙</span> <span>SUZHOU · CHINA</span> <span>BUILT WITH ASTRO</span> </div> </footer> <script type="module">const o=document.querySelector(".site-header"),i=()=>{o&&o.classList.toggle("is-scrolled",window.scrollY>16)};i();window.addEventListener("scroll",i,{passive:!0});const t=document.querySelectorAll("[data-reveal]");if("IntersectionObserver"in window){const e=new IntersectionObserver(s=>{s.forEach(r=>{r.isIntersecting&&(r.target.classList.add("is-visible"),e.unobserve(r.target))})},{threshold:.08,rootMargin:"0px 0px -40px 0px"});t.forEach(s=>e.observe(s))}else t.forEach(e=>e.classList.add("is-visible"));</script> </body> </html>
